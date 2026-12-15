@@ -106,11 +106,43 @@ function followList(id, limit = 6) {
 // On a task's page: set it waiting, change the details (saved as each is changed), or stop
 // waiting. On a task (top): adds a waiting step, named by "For what". With history: the
 // follow-ups so far, and a way to record one (or to reopen a resolved item).
+// Details typed before "Set waiting", kept per item for this tab (sessionStorage, like a project
+// update's draft): through leaving the page, switching items and a reload. Gone once the item is
+// waiting, whichever way that came about.
+const WAIT_DRAFT = 'dashboard-wait-draft:';
+function waitDraft(id, value) {
+  const key = WAIT_DRAFT + id;
+  try {
+    if (value === undefined) {
+      const d = JSON.parse(sessionStorage.getItem(key));
+      return d && typeof d === 'object' ? d : null;
+    }
+    if (value) sessionStorage.setItem(key, JSON.stringify(value));
+    else sessionStorage.removeItem(key);
+  } catch (e) {}
+  return null;
+}
+const WAIT_DRAFT_FIELDS = { who: '#wwho', note: '#wnote', due: '#wdue', expect: '#wexp' };
+function keepWaitDraft(panel) {
+  const id = panel.querySelector('[data-waitsave]')?.dataset.waitsave;
+  if (!id) return;
+  const d = {};
+  for (const [k, sel] of Object.entries(WAIT_DRAFT_FIELDS)) d[k] = panel.querySelector(sel)?.value || '';
+  waitDraft(id, Object.values(d).some(v => v.trim()) ? d : null);
+}
+['input', 'change'].forEach(type =>
+  document.addEventListener(type, e => {
+    const panel = e.target.closest?.('#waitd:not([data-waitid])');
+    if (panel && window.appReady) keepWaitDraft(panel);
+  }),
+);
 function waitPanel(n, top) {
-  const w = n.wait || {},
+  if (n.wait) waitDraft(n.id, null);
+  const draft = n.wait ? null : waitDraft(n.id),
+    w = n.wait || draft || {},
     hist = followList(n.id),
     resolved = !n.wait && !top && followsFor(n.id).some(f => f.k === 'resolve');
-  return `<details id="waitd"${panels.waitd || n.wait ? ' open' : ''}${n.wait ? ` data-held="1" data-waitid="${n.id}"` : ''}><summary>${n.wait ? 'Waiting' + (w.who ? ' on ' + esc(w.who) : '') : top ? 'Waiting on someone? Add it as a step' : 'Waiting on someone?'}</summary>
+  return `<details id="waitd"${panels.waitd || n.wait || draft ? ' open' : ''}${n.wait ? ` data-held="1" data-waitid="${n.id}"` : ''}><summary>${n.wait ? 'Waiting' + (w.who ? ' on ' + esc(w.who) : '') : top ? 'Waiting on someone? Add it as a step' : 'Waiting on someone?'}</summary>
     <label class="f" for="wwho">Who</label><input class="fld" id="wwho" maxlength="60" value="${esc(w.who || '')}" list="wholist" autocomplete="off">
     <label class="f" for="wnote">For what</label><input class="fld" id="wnote" maxlength="160" value="${esc(w.note || '')}" autocomplete="off">
     <label class="f" for="wdue">Chase on</label><input class="fld" type="date" id="wdue" value="${w.due || ''}">
@@ -167,6 +199,7 @@ function setWaiting(id, w) {
   if (!r.n) return;
   const bf = snapshot(),
     had = !!r.n.wait;
+  waitDraft(id, null);
   if (w) {
     r.n.wait = { since: (r.n.wait && r.n.wait.since) || today(), ...w };
     if (!r.n.wait.expect) delete r.n.wait.expect; // (only kept when set: see cleanWait)
