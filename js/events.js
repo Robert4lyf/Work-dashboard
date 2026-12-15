@@ -1212,11 +1212,37 @@ const PLACE_VIEWS = [
   'ops',
   'focus',
 ];
+// A step half typed (on a project's page, or in a board card's Add step form) rides with the place,
+// so a reload or Android discarding the page brings it back; dropped if its project is gone.
+function stepDraftNow() {
+  const f = [...document.querySelectorAll('form[data-parent], form[data-project-step]')].find(
+    x => x.offsetParent !== null && x.querySelector('input')?.value.trim(),
+  );
+  if (!f) return null;
+  const board = !!f.dataset.projectStep;
+  return { id: f.dataset.projectStep || f.dataset.parent, board, text: f.querySelector('input').value };
+}
+let pendingStepDraft = null;
+function restoreStepDraft() {
+  const d = pendingStepDraft;
+  pendingStepDraft = null;
+  if (!d) return;
+  if (d.board) {
+    if (view !== 'projects' || ![...S.quests, ...S.later].some(q => q.id === d.id && !isDone(q))) return;
+    projectStepFor = d.id;
+    renderProjects();
+  }
+  const input = document.querySelector(
+    d.board ? `form[data-project-step="${d.id}"] input` : `form[data-parent="${d.id}"] input`,
+  );
+  if (input && !input.value) input.value = d.text;
+}
 function keepPlace() {
   try {
     sessionStorage.setItem(
       PLACE_KEY,
       JSON.stringify({
+        step: stepDraftNow(),
         view,
         path,
         record: view === 'project-record' ? projectRecord : null,
@@ -1278,6 +1304,9 @@ function takePlace() {
     if (k.kbView === 'proc' || k.kbView === 'ref') kbView = k.kbView;
   }
   if (p.view === 'search' && typeof p.q === 'string') searchQ = p.q.slice(0, 200);
+  const st = p.step;
+  if (st && okRef(st.id) && typeof st.text === 'string' && ['projects', 'today'].includes(p.view))
+    pendingStepDraft = { id: st.id, board: st.board === true, text: st.text.slice(0, 120) };
   view = p.view;
 }
 // Leaving (closing, switching app): notes typed in the last moment are saved now, not after
@@ -1384,6 +1413,7 @@ function start(pics, kv) {
   takePlace(); // (Release H: where this tab was, after a reload)
   if (restoreKbDraft()) view = 'knowledge';
   go(view);
+  restoreStepDraft();
   receiveShare();
   receiveLaunch();
   takeRoute(); // (a deep link: followed now, or after the first sync if its target isn't here yet)
